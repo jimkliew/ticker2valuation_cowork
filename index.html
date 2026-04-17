@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>DCF Valuation — Ticker to Per-Share Value</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0f1220;
+    --panel: #181c2f;
+    --panel2: #1f2440;
+    --accent: #00c39a;
+    --accent2: #f9a826;
+    --danger: #ef476f;
+    --text: #e9ecf5;
+    --muted: #8a90a8;
+    --border: #2b3054;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+    background: linear-gradient(160deg, #0b0e1c 0%, #12172b 100%);
+    color: var(--text); min-height: 100vh;
+  }
+  header {
+    padding: 28px 40px 12px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: baseline; justify-content: space-between;
+  }
+  header h1 { margin: 0; font-size: 22px; letter-spacing: 0.5px; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  main { padding: 24px 40px 64px; max-width: 1400px; margin: 0 auto; }
+  .row { display: grid; gap: 20px; }
+  .row.cols-2 { grid-template-columns: 1fr 1fr; }
+  .row.cols-3 { grid-template-columns: repeat(3, 1fr); }
+  .panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 20px; margin-bottom: 20px;
+  }
+  .panel h2 { margin: 0 0 14px; font-size: 15px; text-transform: uppercase; letter-spacing: 1px; color: var(--accent); }
+  .panel h3 { margin: 0 0 10px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+  label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px; }
+  input[type=text], input[type=number] {
+    width: 100%; padding: 9px 10px; background: var(--panel2); border: 1px solid var(--border);
+    border-radius: 6px; color: var(--text); font-size: 14px; font-family: inherit;
+  }
+  input:focus { outline: none; border-color: var(--accent); }
+  button {
+    background: var(--accent); color: #0b0e1c; border: 0; border-radius: 6px;
+    padding: 10px 20px; font-weight: 600; cursor: pointer; font-size: 14px;
+  }
+  button:hover { filter: brightness(1.1); }
+  button.secondary { background: var(--panel2); color: var(--text); border: 1px solid var(--border); }
+  .search {
+    display: flex; gap: 10px; align-items: flex-end;
+  }
+  .search input { font-size: 16px; letter-spacing: 2px; text-transform: uppercase; font-weight: 600; }
+  .grid-form {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 14px;
+  }
+  .grid-form .field { }
+  .kpi {
+    background: var(--panel2); padding: 14px; border-radius: 8px; text-align: center;
+    border: 1px solid var(--border);
+  }
+  .kpi .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; }
+  .kpi .value { font-size: 24px; font-weight: 700; margin-top: 4px; }
+  .kpi.bull .value { color: var(--accent); }
+  .kpi.bear .value { color: var(--danger); }
+  .kpi.base .value { color: var(--accent2); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--border); }
+  th:first-child, td:first-child { text-align: left; color: var(--muted); }
+  th { font-weight: 600; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .scenario-table td.current { background: rgba(0, 195, 154, 0.12); font-weight: 700; color: var(--accent); }
+  .pill { display: inline-block; padding: 3px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; }
+  .pill.ok { background: rgba(0,195,154,0.15); color: var(--accent); }
+  .pill.warn { background: rgba(239,71,111,0.15); color: var(--danger); }
+  .error { color: var(--danger); padding: 12px; background: rgba(239,71,111,0.1); border-radius: 6px; margin: 10px 0; }
+  .loading { color: var(--muted); }
+  .muted { color: var(--muted); font-size: 12px; }
+  .edu-intro {
+    background: rgba(0,195,154,0.05); border-left: 3px solid var(--accent);
+    padding: 14px 18px; margin: 8px 0 18px; border-radius: 4px; line-height: 1.55;
+  }
+  .edu-intro p { margin: 6px 0; font-size: 13.5px; }
+  .formula-box {
+    font-family: "SF Mono", Consolas, Monaco, monospace; background: #0b0e1c;
+    padding: 12px 14px; border-radius: 6px; margin: 10px 0;
+    font-size: 13px; line-height: 1.7; border: 1px solid var(--border);
+    overflow-x: auto; white-space: nowrap;
+  }
+  .components-grid {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-top: 10px;
+  }
+  .component-card {
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 14px 16px; line-height: 1.55;
+  }
+  .component-card h4 {
+    margin: 0 0 6px; font-size: 14px; color: var(--text);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .component-card .circled {
+    display: inline-block; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--accent); color: #0b0e1c; text-align: center; line-height: 22px;
+    font-size: 12px; font-weight: 700; margin-right: 8px;
+  }
+  .component-card code {
+    display: block; background: #0b0e1c; padding: 6px 8px; border-radius: 4px;
+    font-size: 12px; color: var(--accent); margin: 6px 0; font-family: "SF Mono", Consolas, monospace;
+  }
+  .component-card p { margin: 6px 0; font-size: 12.5px; color: var(--text); }
+  .component-card .meta {
+    display: flex; gap: 10px; margin-top: 8px; font-size: 11px; flex-wrap: wrap;
+  }
+  .weight-badge {
+    background: rgba(249,168,38,0.15); color: var(--accent2);
+    padding: 2px 8px; border-radius: 10px; font-weight: 600;
+  }
+  .weight-badge.neg { background: rgba(239,71,111,0.15); color: var(--danger); }
+  .value-badge {
+    background: rgba(0,195,154,0.15); color: var(--accent);
+    padding: 2px 8px; border-radius: 10px; font-weight: 600; font-family: monospace;
+  }
+  .redflag {
+    color: var(--danger); font-size: 12px; margin-top: 6px !important;
+    padding-top: 6px; border-top: 1px dashed var(--border);
+  }
+  .refs {
+    font-size: 12.5px; line-height: 1.7; padding-left: 22px; color: var(--text);
+  }
+  .refs li { margin-bottom: 6px; }
+  .refs em { color: var(--accent2); }
+  .case-study {
+    background: rgba(249,168,38,0.06); border-left: 3px solid var(--accent2);
+    padding: 12px 16px; margin: 12px 0; border-radius: 4px; font-size: 13px; line-height: 1.55;
+  }
+  @media (max-width: 900px) {
+    .components-grid { grid-template-columns: 1fr; }
+  }
+  .disclaimer {
+    font-size: 11px; color: var(--muted); padding: 12px 0; margin-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  #chartBox, #compBox { height: 260px; position: relative; }
+  .examples { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  .examples a { color: var(--accent); text-decoration: none; margin-right: 10px; cursor: pointer; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>DCF Valuation Workbench</h1>
+    <div class="sub">Ticker → 5-year FCF forecast → WACC discount → Terminal Value → Per-share value</div>
+  </div>
+  <div class="sub">Lecture 4 · AI Financial Forecasting</div>
+</header>
+
+<main>
+  <!-- Ticker input -->
+  <section class="panel">
+    <div class="search">
+      <div style="flex:1;">
+        <label>Stock Ticker</label>
+        <input id="ticker" type="text" placeholder="e.g. AAPL, MSFT, NVDA, GOOGL, AMZN" />
+      </div>
+      <button id="go">Run Valuation</button>
+    </div>
+    <div class="examples">
+      Try:
+      <a data-t="AAPL">AAPL</a>
+      <a data-t="MSFT">MSFT</a>
+      <a data-t="NVDA">NVDA</a>
+      <a data-t="GOOGL">GOOGL</a>
+      <a data-t="AMZN">AMZN</a>
+      <a data-t="TSLA">TSLA</a>
+      <a data-t="JPM">JPM</a>
+      <a data-t="KO">KO</a>
+    </div>
+    <div id="status" class="muted" style="margin-top:8px;"></div>
+  </section>
+
+  <div id="results" class="hidden">
+    <!-- Company header -->
+    <section class="panel" id="companyPanel">
+      <div class="section-header">
+        <div>
+          <div id="companyName" style="font-size: 20px; font-weight: 700;"></div>
+          <div id="companyMeta" class="muted"></div>
+        </div>
+        <div style="text-align:right;">
+          <div class="muted" style="font-size:11px;">Current Price</div>
+          <div id="currentPrice" style="font-size: 24px; font-weight: 700;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Scenario KPIs -->
+    <section class="panel">
+      <h2>Bull · Base · Bear — Per-Share Value</h2>
+      <div class="row cols-3">
+        <div class="kpi bull">
+          <div class="label">Bull</div>
+          <div class="value" id="kpi-bull">—</div>
+          <div class="muted" id="kpi-bull-delta"></div>
+        </div>
+        <div class="kpi base">
+          <div class="label">Base</div>
+          <div class="value" id="kpi-base">—</div>
+          <div class="muted" id="kpi-base-delta"></div>
+        </div>
+        <div class="kpi bear">
+          <div class="label">Bear</div>
+          <div class="value" id="kpi-bear">—</div>
+          <div class="muted" id="kpi-bear-delta"></div>
+        </div>
+      </div>
+      <div class="muted" style="margin-top:12px;">
+        Scenarios apply ±3pp on revenue growth, ±3pp on EBIT margin, ±1pp on WACC, ±1pp on terminal growth.
+      </div>
+    </section>
+
+    <!-- Assumptions + editable -->
+    <section class="panel">
+      <div class="section-header">
+        <h2 style="margin:0;">Assumptions (editable)</h2>
+        <div>
+          <button class="secondary" id="resetBtn">Reset to historical</button>
+          <button id="recalcBtn">Recalculate</button>
+        </div>
+      </div>
+      <h3>Growth &amp; Margins</h3>
+      <div class="grid-form">
+        <div class="field">
+          <label>Revenue CAGR (next 5Y)</label>
+          <input type="number" step="0.001" id="a_rev_cagr" />
+        </div>
+        <div class="field">
+          <label>EBIT margin</label>
+          <input type="number" step="0.001" id="a_ebit_margin" />
+        </div>
+        <div class="field">
+          <label>Capex / revenue</label>
+          <input type="number" step="0.001" id="a_capex_pct" />
+        </div>
+        <div class="field">
+          <label>D&amp;A / revenue</label>
+          <input type="number" step="0.001" id="a_da_pct" />
+        </div>
+        <div class="field">
+          <label>ΔWC / ΔRevenue</label>
+          <input type="number" step="0.001" id="a_wc_pct" />
+        </div>
+        <div class="field">
+          <label>Effective tax rate</label>
+          <input type="number" step="0.001" id="a_tax_rate" />
+        </div>
+      </div>
+
+      <h3 style="margin-top:18px;">WACC &amp; Terminal</h3>
+      <div class="grid-form">
+        <div class="field">
+          <label>WACC</label>
+          <input type="number" step="0.001" id="a_wacc" />
+        </div>
+        <div class="field">
+          <label>Terminal growth (g)</label>
+          <input type="number" step="0.001" id="a_terminal_growth" />
+        </div>
+        <div class="field">
+          <label>Beta (reference only)</label>
+          <input type="number" step="0.01" id="a_beta" disabled />
+        </div>
+        <div class="field">
+          <label>Risk-free rate (ref)</label>
+          <input type="number" step="0.001" id="a_risk_free" disabled />
+        </div>
+      </div>
+
+      <h3 style="margin-top:18px;">Capital Structure (auto-filled, editable)</h3>
+      <div class="grid-form">
+        <div class="field">
+          <label>Latest revenue ($)</label>
+          <input type="number" step="1" id="a_latest_revenue" />
+        </div>
+        <div class="field">
+          <label>Shares outstanding</label>
+          <input type="number" step="1" id="a_shares_outstanding" />
+        </div>
+        <div class="field">
+          <label>Total debt ($)</label>
+          <input type="number" step="1" id="a_total_debt" />
+        </div>
+        <div class="field">
+          <label>Cash ($)</label>
+          <input type="number" step="1" id="a_cash" />
+        </div>
+      </div>
+    </section>
+
+    <!-- FCF projection table + chart -->
+    <section class="panel">
+      <h2>Base-Case 5-Year FCF Projection</h2>
+      <div class="row cols-2">
+        <div>
+          <table id="fcfTable" class="scenario-table">
+            <thead>
+              <tr>
+                <th>($ millions)</th>
+                <th>Y1</th><th>Y2</th><th>Y3</th><th>Y4</th><th>Y5</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <div class="muted" style="margin-top:8px;">
+            FCF = EBIT·(1−tax) + D&amp;A − Capex − ΔWC
+          </div>
+        </div>
+        <div id="chartBox"><canvas id="fcfChart"></canvas></div>
+      </div>
+    </section>
+
+    <!-- EV bridge -->
+    <section class="panel">
+      <h2>Valuation Bridge (Base Case)</h2>
+      <div class="row cols-2">
+        <div>
+          <table id="bridgeTable">
+            <tbody></tbody>
+          </table>
+        </div>
+        <div id="compBox"><canvas id="compChart"></canvas></div>
+      </div>
+    </section>
+
+    <!-- Sensitivity matrix -->
+    <section class="panel">
+      <h2>Sensitivity: Per-Share Value ($) — WACC × Terminal Growth</h2>
+      <div id="sensTable"></div>
+      <div class="muted" style="margin-top:8px;">
+        Center cell matches current base-case assumptions. Darker green = higher value.
+      </div>
+    </section>
+
+    <!-- Beneish M-Score -->
+    <section class="panel">
+      <h2>Beneish M-Score — Earnings Quality Check</h2>
+
+      <!-- ============ EDUCATIONAL INTRO ============ -->
+      <div class="edu-intro">
+        <p><strong>What it is.</strong> The M-Score is a probit-based statistical model developed by Professor
+        Messod D. Beneish (Indiana University, Kelley School of Business) that combines eight financial-statement
+        ratios to estimate the probability that a firm is manipulating its reported earnings. It was built on a
+        matched sample of 74 known manipulators (SEC AAER enforcement cases) versus ~2,332 non-manipulators
+        between 1982–1992 [1].</p>
+
+        <p><strong>Why MBAs should care.</strong> Earnings management distorts every downstream valuation
+        input — revenue growth, margins, capex, working capital. Running an M-Score before you trust a DCF
+        is equivalent to checking the power supply before you debug the software. Beneish, Lee, and Nichols
+        (2013) showed the score has <em>predictive</em> power for future stock returns: firms flagged as likely
+        manipulators subsequently underperformed the market by roughly 9.8% annualized on a risk-adjusted basis [2].</p>
+
+        <p><strong>Formula.</strong></p>
+        <div class="formula-box">
+          M = −4.84 + 0.920·DSRI + 0.528·GMI + 0.404·AQI + 0.892·SGI
+          &nbsp;+ 0.115·DEPI − 0.172·SGAI − 0.327·LVGI + 4.679·TATA
+        </div>
+
+        <p><strong>Decision rule.</strong> M &gt; −1.78 flags a firm as a likely manipulator.
+        In the original sample the model correctly classified 76% of manipulators with a 17.5% false-positive
+        rate [1]. The threshold is a cost-weighted cut-off: Beneish assumes the cost of missing a manipulator
+        is ~20× the cost of a false alarm.</p>
+
+        <p><strong>Famous validation.</strong> Applied retroactively to Enron's 1998 10-K, the M-Score was
+        <em>+0.23</em> — well above the manipulation threshold — two full years before the December 2001
+        collapse [3]. It similarly flagged WorldCom, Tyco, and more recently Wirecard (2018) and
+        Luckin Coffee (2019).</p>
+      </div>
+
+      <!-- Live score display -->
+      <div id="beneishBox"></div>
+
+      <!-- ============ THE 8 COMPONENTS ============ -->
+      <h3 style="margin-top: 22px;">The 8 Components, Explained</h3>
+      <p class="muted" style="margin-bottom: 8px;">
+        Each ratio compares the current year (<em>t</em>) to the prior year (<em>t−1</em>).
+        Values &gt; 1 generally mean the underlying ratio is <em>rising</em>.
+      </p>
+
+      <div class="components-grid">
+
+        <!-- 1. DSRI -->
+        <div class="component-card">
+          <h4><span><span class="circled">1</span>DSRI · Days Sales in Receivables</span></h4>
+          <code>DSRI = (AR / Sales)ₜ ÷ (AR / Sales)ₜ₋₁</code>
+          <p>Measures whether receivables grew faster than sales. A jump means either (a) the firm loosened
+          credit terms to book marginal revenue, or (b) it recognized revenue before cash was collectible —
+          the classic <strong>channel-stuffing</strong> signal (see Sunbeam 1997 under Al Dunlap [4]).</p>
+          <div class="meta">
+            <span class="weight-badge">weight +0.920</span>
+            <span class="value-badge">value: <span id="bn-DSRI">—</span></span>
+          </div>
+          <p class="redflag">🚩 DSRI &gt; 1.465 in Beneish's sample corresponded to a sharp rise in manipulation probability.</p>
+        </div>
+
+        <!-- 2. GMI -->
+        <div class="component-card">
+          <h4><span><span class="circled">2</span>GMI · Gross Margin Index</span></h4>
+          <code>GMI = Gross Marginₜ₋₁ ÷ Gross Marginₜ</code>
+          <p>Note the numerator is <em>prior</em> year. GMI &gt; 1 means margins are <strong>deteriorating</strong>.
+          Lev and Thiagarajan (1993) showed that declining margins are a negative signal for future prospects,
+          creating strong incentive to manage earnings to mask the decline [5].</p>
+          <div class="meta">
+            <span class="weight-badge">weight +0.528</span>
+            <span class="value-badge">value: <span id="bn-GMI">—</span></span>
+          </div>
+          <p class="redflag">🚩 Rising GMI + rising SGI (below) = firm trying to grow through unsustainable margin compression.</p>
+        </div>
+
+        <!-- 3. AQI -->
+        <div class="component-card">
+          <h4><span><span class="circled">3</span>AQI · Asset Quality Index</span></h4>
+          <code>AQI = [1 − (CA + PP&amp;E)/TA]ₜ ÷ [same]ₜ₋₁</code>
+          <p>The numerator inside the brackets is the share of total assets that is neither current assets
+          nor property/plant/equipment — i.e., intangibles, goodwill, deferred charges, and capitalized
+          soft costs. A rising AQI means more <strong>"soft" asset quality</strong>: a common vehicle for
+          aggressive capitalization of what should be expenses (WorldCom capitalized $3.8B of line costs
+          this way [6]).</p>
+          <div class="meta">
+            <span class="weight-badge">weight +0.404</span>
+            <span class="value-badge">value: <span id="bn-AQI">—</span></span>
+          </div>
+          <p class="redflag">🚩 Watch for AQI &gt; 1 alongside unusual acquisition activity or rising capitalized R&amp;D.</p>
+        </div>
+
+        <!-- 4. SGI -->
+        <div class="component-card">
+          <h4><span><span class="circled">4</span>SGI · Sales Growth Index</span></h4>
+          <code>SGI = Salesₜ ÷ Salesₜ₋₁</code>
+          <p>Growth itself isn't manipulation — but Beneish found high-growth firms face stronger capital-market
+          pressure to maintain the growth story, creating manipulation incentives. Dechow, Sloan &amp; Sweeney (1996)
+          documented the same pattern in SEC-sanctioned firms [7].</p>
+          <div class="meta">
+            <span class="weight-badge">weight +0.892</span>
+            <span class="value-badge">value: <span id="bn-SGI">—</span></span>
+          </div>
+          <p class="redflag">🚩 Persistent SGI ≫ 1 paired with declining OCF/Net-Income ratio is a textbook red flag.</p>
+        </div>
+
+        <!-- 5. DEPI -->
+        <div class="component-card">
+          <h4><span><span class="circled">5</span>DEPI · Depreciation Index</span></h4>
+          <code>DEPI = [Dep / (Dep + PP&amp;E)]ₜ₋₁ ÷ [same]ₜ</code>
+          <p>Captures whether the firm slowed its depreciation rate (perhaps by lengthening useful lives
+          or switching to straight-line from accelerated). DEPI &gt; 1 means depreciation is
+          <strong>decelerating relative to the asset base</strong> — a quiet but effective way to
+          boost current-period earnings.</p>
+          <div class="meta">
+            <span class="weight-badge">weight +0.115</span>
+            <span class="value-badge">value: <span id="bn-DEPI">—</span></span>
+          </div>
+          <p class="redflag">🚩 Waste Management's 1998 restatement (~$1.7B) was driven largely by revised useful lives [8].</p>
+        </div>
+
+        <!-- 6. SGAI -->
+        <div class="component-card">
+          <h4><span><span class="circled">6</span>SGAI · SG&amp;A Expense Index</span></h4>
+          <code>SGAI = (SG&amp;A / Sales)ₜ ÷ (SG&amp;A / Sales)ₜ₋₁</code>
+          <p>Rising SG&amp;A-to-sales ratio is a negative efficiency signal per Lev &amp; Thiagarajan [5].
+          Note the coefficient is <strong>negative</strong>: in the Beneish sample, non-manipulators
+          tended to have rising SG&amp;A ratios (honest deterioration), while manipulators suppressed them.</p>
+          <div class="meta">
+            <span class="weight-badge neg">weight −0.172</span>
+            <span class="value-badge">value: <span id="bn-SGAI">—</span></span>
+          </div>
+          <p class="redflag">🚩 Unusually <em>falling</em> SG&amp;A ratio in a slowing business — check for reclassifications.</p>
+        </div>
+
+        <!-- 7. LVGI -->
+        <div class="component-card">
+          <h4><span><span class="circled">7</span>LVGI · Leverage Index</span></h4>
+          <code>LVGI = [(LTD + Current Liab)/TA]ₜ ÷ [same]ₜ₋₁</code>
+          <p>Rising leverage tightens debt covenants and increases incentives to meet earnings targets
+          (Sweeney, 1994) [9]. The coefficient is negative because, empirically, <em>decreasing</em>
+          leverage correlated with manipulation in Beneish's sample — often manipulators were masking
+          operational weakness that would otherwise show up in credit metrics.</p>
+          <div class="meta">
+            <span class="weight-badge neg">weight −0.327</span>
+            <span class="value-badge">value: <span id="bn-LVGI">—</span></span>
+          </div>
+          <p class="redflag">🚩 Pair with covenant disclosures in the 10-K footnotes for context.</p>
+        </div>
+
+        <!-- 8. TATA -->
+        <div class="component-card">
+          <h4><span><span class="circled">8</span>TATA · Total Accruals / Total Assets</span></h4>
+          <code>TATA = (Net Income − Cash from Operations) ÷ Total Assets</code>
+          <p><strong>The single most important variable</strong> (weight 4.679, ~5–10× any other coefficient).
+          It quantifies the gap between accrual earnings and cash earnings — the very gap Lecture 4 highlighted
+          with the Enron/Amazon comparison. Sloan (1996) documented the "accruals anomaly": firms with
+          high accruals earn ~10% lower risk-adjusted returns over the following year [10].</p>
+          <div class="meta">
+            <span class="weight-badge">weight +4.679</span>
+            <span class="value-badge">value: <span id="bn-TATA">—</span></span>
+          </div>
+          <p class="redflag">🚩 High positive TATA = earnings not backed by cash. This alone can tank a valuation thesis.</p>
+        </div>
+      </div>
+
+      <!-- Case study box -->
+      <div class="case-study">
+        <strong>Case Study — Enron, 1998:</strong> Beneish et al. (2013) report an M-Score of <em>+0.23</em>
+        for Enron on 1998 financials, driven primarily by elevated DSRI (receivables growing far faster than
+        revenue) and TATA (net income diverging from operating cash flow). A disciplined analyst running this
+        model at the time would have flagged Enron for deeper forensic review <strong>before</strong> the
+        mark-to-market accounting and special-purpose-entity issues became public in 2001.
+      </div>
+
+      <h3 style="margin-top: 22px;">Limitations &amp; Caveats</h3>
+      <ul style="font-size: 13px; line-height: 1.7; padding-left: 20px;">
+        <li><strong>Not a fraud detector.</strong> It's a screen — flagged firms warrant forensic investigation,
+            not indictment.</li>
+        <li><strong>False positives.</strong> ~17.5% of non-manipulators get flagged. High-growth firms with
+            working-capital swings often trip the model despite clean accounting.</li>
+        <li><strong>Industry mismatch.</strong> Calibrated on U.S. industrial firms. Poor fit for banks,
+            insurers, and asset-light software businesses [11].</li>
+        <li><strong>Two-year minimum.</strong> Every ratio is a year-over-year comparison; needs at least
+            two annual 10-K filings.</li>
+      </ul>
+
+      <h3 style="margin-top: 22px;">References</h3>
+      <ol class="refs">
+        <li>Beneish, M. D. (1999). "The Detection of Earnings Manipulation."
+            <em>Financial Analysts Journal</em>, 55(5), 24–36.
+            <span class="muted">[original paper; defines the 8 variables and M-Score]</span></li>
+        <li>Beneish, M. D., Lee, C. M. C., &amp; Nichols, D. C. (2013). "Earnings Manipulation and
+            Expected Returns." <em>Financial Analysts Journal</em>, 69(2), 57–82.
+            <span class="muted">[shows predictive power for stock returns]</span></li>
+        <li>Beneish, M. D., &amp; Nichols, D. C. (2007). "The Predictable Cost of Earnings Manipulation."
+            <em>Working paper, Indiana University / Cornell University</em>.
+            <span class="muted">[Enron retrospective]</span></li>
+        <li>SEC v. Sunbeam Corp. &amp; Albert J. Dunlap, Litigation Release No. 17710 (2002).
+            <em>U.S. Securities and Exchange Commission</em>.
+            <span class="muted">[channel-stuffing enforcement action]</span></li>
+        <li>Lev, B., &amp; Thiagarajan, S. R. (1993). "Fundamental Information Analysis."
+            <em>Journal of Accounting Research</em>, 31(2), 190–215.
+            <span class="muted">[signals re: margin deterioration and SG&amp;A ratios]</span></li>
+        <li>SEC v. WorldCom, Inc., Litigation Release No. 17588 (2002).
+            <span class="muted">[$3.8B capitalization fraud]</span></li>
+        <li>Dechow, P. M., Sloan, R. G., &amp; Sweeney, A. P. (1996). "Causes and Consequences of
+            Earnings Manipulation: An Analysis of Firms Subject to Enforcement Actions by the SEC."
+            <em>Contemporary Accounting Research</em>, 13(1), 1–36.</li>
+        <li>SEC v. Waste Management, Inc., AAER No. 1532 (2002).
+            <span class="muted">[useful-life depreciation manipulation]</span></li>
+        <li>Sweeney, A. P. (1994). "Debt-Covenant Violations and Managers' Accounting Responses."
+            <em>Journal of Accounting and Economics</em>, 17(3), 281–308.</li>
+        <li>Sloan, R. G. (1996). "Do Stock Prices Fully Reflect Information in Accruals and Cash Flows
+            About Future Earnings?" <em>The Accounting Review</em>, 71(3), 289–315.
+            <span class="muted">[the accruals anomaly — foundation for TATA]</span></li>
+        <li>Dechow, P. M., Ge, W., Larson, C. R., &amp; Sloan, R. G. (2011). "Predicting Material
+            Accounting Misstatements." <em>Contemporary Accounting Research</em>, 28(1), 17–82.
+            <span class="muted">[alternative F-Score model; industry-mix critique]</span></li>
+      </ol>
+    </section>
+
+    <!-- Historical statements -->
+    <section class="panel">
+      <h2>Historical Data Used (from Yahoo Finance)</h2>
+      <div id="histBox" style="overflow-x:auto;"></div>
+    </section>
+
+    <div class="disclaimer">
+      Educational purposes only. Not investment advice. Always verify assumptions against primary source filings.
+      Built per Lecture 4 (AI Financial Forecasting): 5-year FCF forecast, WACC discount, Gordon terminal value,
+      Bull/Base/Bear scenarios, WACC × g sensitivity, and Beneish M-Score earnings-quality check.
+    </div>
+  </div>
+</main>
+
+<script>
+let state = null;           // last API response
+let fcfChart = null;
+let compChart = null;
+
+const $ = (id) => document.getElementById(id);
+const fmtMoney = (v, digits=0) => {
+  if (v == null || !isFinite(v)) return "—";
+  const abs = Math.abs(v);
+  if (abs >= 1e12) return (v/1e12).toFixed(2) + "T";
+  if (abs >= 1e9)  return (v/1e9).toFixed(2) + "B";
+  if (abs >= 1e6)  return (v/1e6).toFixed(2) + "M";
+  if (abs >= 1e3)  return (v/1e3).toFixed(2) + "K";
+  return v.toFixed(digits);
+};
+const fmtPct = (v, d=1) => (v == null || !isFinite(v)) ? "—" : (v*100).toFixed(d) + "%";
+const fmtUSD = (v, d=2) => (v == null || !isFinite(v)) ? "—" : "$" + v.toFixed(d);
+
+function setStatus(msg, isError=false) {
+  const s = $("status");
+  s.textContent = msg || "";
+  s.className = isError ? "error" : "muted";
+}
+
+async function runValuation() {
+  const t = $("ticker").value.trim().toUpperCase();
+  if (!t) { setStatus("Enter a ticker.", true); return; }
+  setStatus("Fetching data for " + t + "…");
+  $("results").classList.add("hidden");
+  try {
+    const r = await fetch("/api/valuation", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ ticker: t })
+    });
+    const data = await r.json();
+    if (!r.ok) { setStatus(data.error || "Error fetching data", true); return; }
+    state = data;
+    setStatus("");
+    render(data);
+    $("results").classList.remove("hidden");
+  } catch (e) {
+    setStatus("Request failed: " + e.message, true);
+  }
+}
+
+async function recalc() {
+  if (!state) return;
+  const assumptions = gatherAssumptions();
+  setStatus("Recalculating…");
+  try {
+    const r = await fetch("/api/recalc", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ assumptions })
+    });
+    const data = await r.json();
+    if (!r.ok) { setStatus(data.error || "Error", true); return; }
+    state.assumptions = data.assumptions;
+    state.scenarios = data.scenarios;
+    state.results = data.results;
+    state.sensitivity = data.sensitivity;
+    setStatus("");
+    render(state, /*preserveInputs=*/true);
+  } catch (e) {
+    setStatus("Recalc failed: " + e.message, true);
+  }
+}
+
+function gatherAssumptions() {
+  const a = Object.assign({}, state.assumptions);
+  const fields = ["rev_cagr","ebit_margin","capex_pct","da_pct","wc_pct","tax_rate",
+                  "wacc","terminal_growth","latest_revenue","shares_outstanding",
+                  "total_debt","cash"];
+  for (const f of fields) {
+    const el = $("a_" + f);
+    if (el && el.value !== "") a[f] = parseFloat(el.value);
+  }
+  return a;
+}
+
+function fillAssumptionInputs(a) {
+  $("a_rev_cagr").value          = a.rev_cagr?.toFixed(4) ?? "";
+  $("a_ebit_margin").value       = a.ebit_margin?.toFixed(4) ?? "";
+  $("a_capex_pct").value          = a.capex_pct?.toFixed(4) ?? "";
+  $("a_da_pct").value             = a.da_pct?.toFixed(4) ?? "";
+  $("a_wc_pct").value             = a.wc_pct?.toFixed(4) ?? "";
+  $("a_tax_rate").value           = a.tax_rate?.toFixed(4) ?? "";
+  $("a_wacc").value               = a.wacc?.toFixed(4) ?? "";
+  $("a_terminal_growth").value    = a.terminal_growth?.toFixed(4) ?? "";
+  $("a_beta").value               = a.beta?.toFixed(2) ?? "";
+  $("a_risk_free").value          = a.risk_free?.toFixed(4) ?? "";
+  $("a_latest_revenue").value     = a.latest_revenue?.toFixed(0) ?? "";
+  $("a_shares_outstanding").value = a.shares_outstanding?.toFixed(0) ?? "";
+  $("a_total_debt").value         = a.total_debt?.toFixed(0) ?? "";
+  $("a_cash").value               = a.cash?.toFixed(0) ?? "";
+}
+
+function render(d, preserveInputs=false) {
+  // Header
+  $("companyName").textContent = `${d.ticker} — ${d.name || ""}`;
+  $("companyMeta").textContent = [d.sector, d.industry].filter(x=>x).join(" · ");
+  $("currentPrice").textContent = d.price ? fmtUSD(d.price, 2) : "—";
+
+  // KPIs
+  const bull = d.results.bull.per_share;
+  const base = d.results.base.per_share;
+  const bear = d.results.bear.per_share;
+  $("kpi-bull").textContent = fmtUSD(bull);
+  $("kpi-base").textContent = fmtUSD(base);
+  $("kpi-bear").textContent = fmtUSD(bear);
+  const delta = (v) => (d.price && v) ? (((v - d.price)/d.price)*100).toFixed(1)+"% vs price" : "";
+  $("kpi-bull-delta").textContent = delta(bull);
+  $("kpi-base-delta").textContent = delta(base);
+  $("kpi-bear-delta").textContent = delta(bear);
+
+  if (!preserveInputs) fillAssumptionInputs(d.assumptions);
+
+  renderFcfTable(d.results.base);
+  renderFcfChart(d.results.base);
+  renderBridge(d.results.base);
+  renderCompChart(d.results.base);
+  renderSensitivity(d.sensitivity, d.assumptions);
+  renderBeneish(d.beneish);
+  renderHistory(d.history);
+}
+
+function renderFcfTable(base) {
+  const rows = [
+    ["Revenue",    base.years.map(y => fmtMoney(y.revenue))],
+    ["EBIT",       base.years.map(y => fmtMoney(y.ebit))],
+    ["NOPAT",      base.years.map(y => fmtMoney(y.nopat))],
+    ["+ D&A",      base.years.map(y => fmtMoney(y.da))],
+    ["− Capex",    base.years.map(y => fmtMoney(y.capex))],
+    ["− ΔWC",      base.years.map(y => fmtMoney(y.d_wc))],
+    ["FCF",        base.years.map(y => `<b>${fmtMoney(y.fcf)}</b>`)],
+    ["Discount factor", base.years.map(y => y.discount_factor.toFixed(3))],
+    ["PV of FCF",  base.years.map(y => `<b>${fmtMoney(y.pv_fcf)}</b>`)],
+  ];
+  const tbody = $("fcfTable").querySelector("tbody");
+  tbody.innerHTML = rows.map(r =>
+    `<tr><td>${r[0]}</td>${r[1].map(v => `<td>${v}</td>`).join("")}</tr>`
+  ).join("");
+}
+
+function renderFcfChart(base) {
+  const labels = base.years.map(y => "Y" + y.year);
+  const fcfs = base.years.map(y => y.fcf / 1e9);
+  const pvs  = base.years.map(y => y.pv_fcf / 1e9);
+  if (fcfChart) fcfChart.destroy();
+  fcfChart = new Chart($("fcfChart"), {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [
+        { label: "FCF ($B)",       data: fcfs, backgroundColor: "rgba(0,195,154,0.65)" },
+        { label: "PV of FCF ($B)", data: pvs,  backgroundColor: "rgba(249,168,38,0.75)" },
+      ]
+    },
+    options: {
+      maintainAspectRatio: false, responsive: true,
+      plugins: { legend: { labels: { color: "#e9ecf5" } } },
+      scales: {
+        x: { ticks: { color: "#8a90a8" }, grid: { color: "#2b3054" } },
+        y: { ticks: { color: "#8a90a8" }, grid: { color: "#2b3054" } },
+      }
+    }
+  });
+}
+
+function renderBridge(base) {
+  const rows = [
+    ["Σ PV of explicit FCF (Y1-5)", fmtMoney(base.pv_explicit)],
+    ["PV of Terminal Value",        fmtMoney(base.pv_terminal_value)],
+    ["<b>Enterprise Value</b>",     `<b>${fmtMoney(base.enterprise_value)}</b>`],
+    ["− Net Debt",                  fmtMoney(base.net_debt)],
+    ["<b>Equity Value</b>",         `<b>${fmtMoney(base.equity_value)}</b>`],
+    ["÷ Shares Outstanding",        fmtMoney(state.assumptions.shares_outstanding)],
+    ["<b>Per Share Value</b>",      `<b>${fmtUSD(base.per_share)}</b>`],
+    ["TV as % of EV",               fmtPct(base.tv_share_of_ev)],
+  ];
+  $("bridgeTable").querySelector("tbody").innerHTML = rows.map(
+    r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`
+  ).join("");
+}
+
+function renderCompChart(base) {
+  if (compChart) compChart.destroy();
+  compChart = new Chart($("compChart"), {
+    type: "doughnut",
+    data: {
+      labels: ["PV of explicit FCF", "PV of Terminal Value"],
+      datasets: [{
+        data: [base.pv_explicit, base.pv_terminal_value],
+        backgroundColor: ["#00c39a", "#f9a826"],
+        borderColor: "#181c2f", borderWidth: 2,
+      }],
+    },
+    options: {
+      maintainAspectRatio: false, responsive: true,
+      plugins: {
+        legend: { labels: { color: "#e9ecf5" } },
+        title: {
+          display: true, color: "#8a90a8",
+          text: "Enterprise Value Composition"
+        }
+      }
+    }
+  });
+}
+
+function renderSensitivity(sens, a) {
+  const { waccs, growths, values } = sens;
+  // color scale
+  let lo = Infinity, hi = -Infinity;
+  for (const row of values) for (const v of row) {
+    if (v != null && isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  }
+  const colorFor = (v) => {
+    if (v == null || !isFinite(v)) return "var(--panel2)";
+    const t = (v - lo) / (hi - lo || 1);
+    const r = Math.round(23 + (0 - 23) * t);
+    const g = Math.round(36 + (195 - 36) * t);
+    const b = Math.round(64 + (154 - 64) * t);
+    return `rgba(${r},${g},${b},0.45)`;
+  };
+  let html = '<table><thead><tr><th>WACC ↓ · g →</th>';
+  for (const g of growths) html += `<th>${(g*100).toFixed(2)}%</th>`;
+  html += "</tr></thead><tbody>";
+  const midW = Math.floor(waccs.length/2), midG = Math.floor(growths.length/2);
+  for (let i=0;i<waccs.length;i++) {
+    html += `<tr><td><b>${(waccs[i]*100).toFixed(2)}%</b></td>`;
+    for (let j=0;j<growths.length;j++) {
+      const v = values[i][j];
+      const cls = (i===midW && j===midG) ? "current" : "";
+      html += `<td class="${cls}" style="background:${colorFor(v)}">${fmtUSD(v)}</td>`;
+    }
+    html += "</tr>";
+  }
+  html += "</tbody></table>";
+  $("sensTable").innerHTML = html;
+}
+
+function renderBeneish(b) {
+  const box = $("beneishBox");
+  const keys = ["DSRI","GMI","AQI","SGI","DEPI","SGAI","LVGI","TATA"];
+  if (!b) {
+    box.innerHTML = '<div class="muted">Insufficient history to compute Beneish M-Score (need ≥2 annual filings with all required line items).</div>';
+    keys.forEach(k => { const el = document.getElementById("bn-"+k); if (el) el.textContent = "—"; });
+    return;
+  }
+  const pill = b.high_risk
+    ? '<span class="pill warn">HIGH MANIPULATION RISK</span>'
+    : '<span class="pill ok">LOW MANIPULATION RISK</span>';
+  box.innerHTML = `
+    <div style="display:flex;gap:28px;align-items:baseline;margin-bottom:6px;flex-wrap:wrap;">
+      <div><span class="label muted">Computed M-Score</span>
+           <div style="font-size:32px;font-weight:700;color:${b.high_risk?'var(--danger)':'var(--accent)'};">
+             ${b.m_score.toFixed(3)}
+           </div></div>
+      <div><span class="label muted">Threshold</span>
+           <div style="font-size:20px;">${b.threshold}</div></div>
+      <div>${pill}</div>
+      <div class="muted" style="max-width:380px;">
+        Rule: M &gt; −1.78 ⇒ elevated manipulation risk (Beneish 1999).
+        Below the threshold ⇒ statistically consistent with non-manipulators.
+      </div>
+    </div>
+  `;
+  // Populate per-component values in the educational cards
+  const c = b.components || {};
+  keys.forEach(k => {
+    const el = document.getElementById("bn-"+k);
+    if (el) el.textContent = (c[k] != null && isFinite(c[k])) ? c[k].toFixed(3) : "—";
+  });
+}
+
+function renderHistory(h) {
+  const years = h.years;
+  if (!years || !years.length) { $("histBox").textContent = "No history."; return; }
+  const fields = [
+    ["date","Year End"],
+    ["revenue","Revenue"],
+    ["ebit","EBIT"],
+    ["net_income","Net Income"],
+    ["depreciation","D&A"],
+    ["capex","Capex"],
+    ["ocf","Operating CF"],
+    ["working_capital","Working Capital"],
+    ["total_assets","Total Assets"],
+  ];
+  let html = '<table><thead><tr><th>Metric</th>';
+  for (const y of years) html += `<th>${y.date}</th>`;
+  html += "</tr></thead><tbody>";
+  for (const [k,l] of fields) {
+    html += `<tr><td>${l}</td>`;
+    for (const y of years) {
+      const v = y[k];
+      html += `<td>${k==="date" ? (v||"") : fmtMoney(v)}</td>`;
+    }
+    html += "</tr>";
+  }
+  html += "</tbody></table>";
+  $("histBox").innerHTML = html;
+}
+
+// wire up
+$("go").addEventListener("click", runValuation);
+$("ticker").addEventListener("keydown", (e) => { if (e.key === "Enter") runValuation(); });
+$("recalcBtn").addEventListener("click", recalc);
+$("resetBtn").addEventListener("click", () => {
+  if (state) { fillAssumptionInputs(state.defaults); recalc(); }
+});
+document.querySelectorAll(".examples a").forEach(a =>
+  a.addEventListener("click", () => { $("ticker").value = a.dataset.t; runValuation(); })
+);
+</script>
+</body>
+</html>
