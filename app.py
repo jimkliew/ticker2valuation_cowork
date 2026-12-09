@@ -14,9 +14,9 @@ import math
 import traceback
 from pathlib import Path
 
-from flask import Flask, jsonify, request, send_from_directory
-import yfinance as yf
 import pandas as pd
+import yfinance as yf
+from flask import Flask, jsonify, request, send_from_directory
 
 APP_DIR = Path(__file__).parent
 app = Flask(__name__, static_folder=None)
@@ -441,7 +441,7 @@ def api_valuation():
             if v is not None and v != "":
                 try:
                     merged[k] = float(v)
-                except Exception:
+                except (TypeError, ValueError):
                     pass
 
         scenarios = make_scenarios(merged)
@@ -483,7 +483,7 @@ def api_recalc():
                 return jsonify({"error": f"Missing assumption: {k}"}), 400
             try:
                 base[k] = float(base[k])
-            except Exception:
+            except (TypeError, ValueError):
                 return jsonify({"error": f"Invalid number for: {k}"}), 400
         scenarios = make_scenarios(base)
         results = {k: run_dcf(v) for k, v in scenarios.items()}

@@ -1,3 +1,5 @@
 flask>=3.0
 yfinance>=0.2.40
 pandas>=2.0
+# Security floor for transitive dependency (OSV advisory)
+idna>=3.15
